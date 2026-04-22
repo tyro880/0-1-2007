@@ -37,6 +37,10 @@ const Game = {
     
     clouds: [],
     
+    mouseDownTime: 0,
+    mouseDownPos: null,
+    mouseWasDown: false,
+    
     start(levelIndex, isCustom = false) {
         this.currentLevel = levelIndex;
         this.isCustomLevel = isCustom;
@@ -129,6 +133,7 @@ const Game = {
         this.particles = [];
         this.activeBird = null;
         this.splitAvailable = false;
+        this.mouseWasDown = false;
         
         this.createGround();
         this.createSlingshot(levelData.slingshot.x, levelData.slingshot.y);
@@ -197,7 +202,17 @@ const Game = {
             y: y,
             anchorY: y - 60,
             width: 20,
-            height: 120
+            height: 120,
+            leftBranch: {
+                x: x - 30,
+                y: y - 100,
+                angle: -0.4
+            },
+            rightBranch: {
+                x: x + 30,
+                y: y - 100,
+                angle: 0.4
+            }
         };
     },
     
@@ -209,7 +224,7 @@ const Game = {
                 density: 0.001,
                 restitution: 0.8,
                 friction: 0.3,
-                color: '#87CEEB',
+                color: 'rgba(135, 206, 235, 0.85)',
                 breakThreshold: 2,
                 particleColor: '#FFFFFF'
             },
@@ -347,7 +362,8 @@ const Game = {
         
         canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
         canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
-        canvas.addEventListener('mouseup', () => this.onMouseUp());
+        canvas.addEventListener('mouseup', (e) => this.onMouseUp(e));
+        canvas.addEventListener('mouseleave', (e) => this.onMouseUp(e));
         
         document.addEventListener('keydown', (e) => {
             if (e.code === 'Space' && this.splitAvailable && this.isLaunched) {
@@ -356,50 +372,102 @@ const Game = {
         });
     },
     
+    getMousePos(e) {
+        if (!this.render || !this.render.canvas) return null;
+        
+        const rect = this.render.canvas.getBoundingClientRect();
+        const scaleX = this.CANVAS_WIDTH / rect.width;
+        const scaleY = this.CANVAS_HEIGHT / rect.height;
+        
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+        };
+    },
+    
     onMouseDown(e) {
         if (!this.isPlaying || this.isPaused || this.isLaunched) return;
         
-        const rect = this.render.canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+        const mousePos = this.getMousePos(e);
+        if (!mousePos || !this.activeBird) return;
         
-        const dx = mouseX - this.activeBird.position.x;
-        const dy = mouseY - this.activeBird.position.y;
+        const birdCenter = this.activeBird.position;
+        const birdRadius = this.activeBird.radius || 20;
+        
+        const dx = mousePos.x - birdCenter.x;
+        const dy = mousePos.y - birdCenter.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         
-        if (dist < 50) {
+        const clickRadius = birdRadius + 30;
+        
+        if (dist < clickRadius || mousePos.x < this.slingshot.x + 50) {
             this.isAiming = true;
+            this.mouseDownTime = Date.now();
+            this.mouseDownPos = { ...mousePos };
+            this.mouseWasDown = true;
         }
     },
     
     onMouseMove(e) {
-        if (!this.isAiming) return;
+        if (!this.isAiming || !this.activeBird) return;
         
         const { Body } = Matter;
-        const rect = this.render.canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+        const mousePos = this.getMousePos(e);
+        if (!mousePos) return;
         
-        const dx = mouseX - this.slingshot.x;
-        const dy = mouseY - this.slingshot.anchorY;
+        const slingshotCenter = {
+            x: this.slingshot.x,
+            y: this.slingshot.anchorY
+        };
+        
+        const dx = mousePos.x - slingshotCenter.x;
+        const dy = mousePos.y - slingshotCenter.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         
-        const maxPull = 150;
+        const maxPull = 180;
+        
         if (dist > maxPull) {
             const angle = Math.atan2(dy, dx);
-            const newX = this.slingshot.x + Math.cos(angle) * maxPull;
-            const newY = this.slingshot.anchorY + Math.sin(angle) * maxPull;
+            const newX = slingshotCenter.x + Math.cos(angle) * maxPull;
+            const newY = slingshotCenter.y + Math.sin(angle) * maxPull;
             Body.setPosition(this.activeBird, { x: newX, y: newY });
         } else {
-            Body.setPosition(this.activeBird, { x: mouseX, y: mouseY });
+            Body.setPosition(this.activeBird, { x: mousePos.x, y: mousePos.y });
         }
     },
     
-    onMouseUp() {
-        if (!this.isAiming) return;
+    onMouseUp(e) {
+        if (!this.isAiming || !this.mouseWasDown) {
+            this.isAiming = false;
+            return;
+        }
         
-        this.launchBird();
+        if (this.activeBird) {
+            const birdPos = this.activeBird.position;
+            const slingshotCenter = {
+                x: this.slingshot.x,
+                y: this.slingshot.anchorY
+            };
+            
+            const dx = birdPos.x - slingshotCenter.x;
+            const dy = birdPos.y - slingshotCenter.y;
+            const pullDistance = Math.sqrt(dx * dx + dy * dy);
+            
+            const minPullDistance = 15;
+            
+            if (pullDistance > minPullDistance) {
+                this.launchBird();
+            } else {
+                const { Body } = Matter;
+                Body.setPosition(this.activeBird, { 
+                    x: slingshotCenter.x, 
+                    y: slingshotCenter.y 
+                });
+            }
+        }
+        
         this.isAiming = false;
+        this.mouseWasDown = false;
     },
     
     launchBird() {
@@ -408,10 +476,19 @@ const Game = {
         if (!this.activeBird) return;
         
         const birdPos = this.activeBird.position;
-        const dx = this.slingshot.x - birdPos.x;
-        const dy = this.slingshot.anchorY - birdPos.y;
+        const slingshotCenter = {
+            x: this.slingshot.x,
+            y: this.slingshot.anchorY
+        };
         
-        const power = 0.015;
+        const dx = slingshotCenter.x - birdPos.x;
+        const dy = slingshotCenter.y - birdPos.y;
+        const pullDistance = Math.sqrt(dx * dx + dy * dy);
+        
+        const basePower = 0.012;
+        const distanceMultiplier = Math.min(pullDistance / 100, 1.5);
+        const power = basePower * distanceMultiplier;
+        
         const velocity = {
             x: dx * power,
             y: dy * power
@@ -733,6 +810,16 @@ const Game = {
             this.drawPigFace(ctx, pig);
         });
         
+        this.blocks.forEach(block => {
+            if (!block.isDestroyed) {
+                this.drawBlockTexture(ctx, block);
+            }
+        });
+        
+        if (this.activeBird) {
+            this.drawBirdFace(ctx, this.activeBird);
+        }
+        
         ctx.restore();
     },
     
@@ -751,22 +838,77 @@ const Game = {
     drawSlingshot(ctx) {
         const s = this.slingshot;
         
-        ctx.fillStyle = '#8B4513';
-        ctx.fillRect(s.x - s.width / 2, s.y - s.height, s.width, s.height);
+        ctx.fillStyle = '#5D4037';
+        
+        ctx.fillRect(s.x - 8, s.y - s.height, 16, s.height);
+        
+        ctx.save();
+        ctx.translate(s.leftBranch.x, s.leftBranch.y);
+        ctx.rotate(s.leftBranch.angle);
+        ctx.fillRect(-6, -40, 12, 50);
+        ctx.restore();
+        
+        ctx.save();
+        ctx.translate(s.rightBranch.x, s.rightBranch.y);
+        ctx.rotate(s.rightBranch.angle);
+        ctx.fillRect(-6, -40, 12, 50);
+        ctx.restore();
+        
+        ctx.fillStyle = '#8D6E63';
+        
+        ctx.save();
+        ctx.translate(s.leftBranch.x, s.leftBranch.y);
+        ctx.rotate(s.leftBranch.angle);
+        ctx.beginPath();
+        ctx.arc(0, -40, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        
+        ctx.save();
+        ctx.translate(s.rightBranch.x, s.rightBranch.y);
+        ctx.rotate(s.rightBranch.angle);
+        ctx.beginPath();
+        ctx.arc(0, -40, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
         
         ctx.strokeStyle = '#A0522D';
         ctx.lineWidth = 3;
         
+        const leftAnchor = {
+            x: s.leftBranch.x + Math.cos(s.leftBranch.angle) * 0 + Math.sin(s.leftBranch.angle) * (-40),
+            y: s.leftBranch.y + Math.sin(s.leftBranch.angle) * 0 - Math.cos(s.leftBranch.angle) * (-40)
+        };
+        
+        const rightAnchor = {
+            x: s.rightBranch.x + Math.cos(s.rightBranch.angle) * 0 + Math.sin(s.rightBranch.angle) * (-40),
+            y: s.rightBranch.y + Math.sin(s.rightBranch.angle) * 0 - Math.cos(s.rightBranch.angle) * (-40)
+        };
+        
         if (this.activeBird && this.activeBird.position) {
+            const birdPos = this.activeBird.position;
+            
             ctx.beginPath();
-            ctx.moveTo(s.x - s.width / 2, s.anchorY);
-            ctx.lineTo(this.activeBird.position.x, this.activeBird.position.y);
-            ctx.lineTo(s.x + s.width / 2, s.anchorY);
+            ctx.moveTo(leftAnchor.x, leftAnchor.y);
+            ctx.lineTo(birdPos.x, birdPos.y);
+            ctx.lineTo(rightAnchor.x, rightAnchor.y);
             ctx.stroke();
+            
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([3, 3]);
+            
+            ctx.beginPath();
+            ctx.moveTo(leftAnchor.x, leftAnchor.y);
+            ctx.lineTo(birdPos.x, birdPos.y);
+            ctx.lineTo(rightAnchor.x, rightAnchor.y);
+            ctx.stroke();
+            
+            ctx.setLineDash([]);
         } else {
             ctx.beginPath();
-            ctx.moveTo(s.x - s.width / 2, s.anchorY);
-            ctx.lineTo(s.x + s.width / 2, s.anchorY);
+            ctx.moveTo(leftAnchor.x, leftAnchor.y);
+            ctx.lineTo(rightAnchor.x, rightAnchor.y);
             ctx.stroke();
         }
     },
@@ -774,20 +916,27 @@ const Game = {
     drawTrajectory(ctx) {
         if (!this.activeBird) return;
         
-        const { Body } = Matter;
-        
         const birdPos = this.activeBird.position;
-        const dx = this.slingshot.x - birdPos.x;
-        const dy = this.slingshot.anchorY - birdPos.y;
+        const slingshotCenter = {
+            x: this.slingshot.x,
+            y: this.slingshot.anchorY
+        };
         
-        const power = 0.015;
+        const dx = slingshotCenter.x - birdPos.x;
+        const dy = slingshotCenter.y - birdPos.y;
+        const pullDistance = Math.sqrt(dx * dx + dy * dy);
+        
+        const basePower = 0.012;
+        const distanceMultiplier = Math.min(pullDistance / 100, 1.5);
+        const power = basePower * distanceMultiplier;
+        
         const velocity = {
             x: dx * power,
             y: dy * power
         };
         
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.setLineDash([8, 6]);
         ctx.lineWidth = 2;
         
         ctx.beginPath();
@@ -797,20 +946,25 @@ const Game = {
         let py = birdPos.y;
         let vx = velocity.x;
         let vy = velocity.y;
-        const gravity = 0.001;
+        const gravity = this.engine.world.gravity.y * this.engine.timing.timeScale * 0.001;
         
-        for (let i = 0; i < 50; i++) {
+        for (let i = 0; i < 60; i++) {
             px += vx;
             py += vy;
             vy += gravity;
             
             ctx.lineTo(px, py);
             
-            if (py > this.CANVAS_HEIGHT) break;
+            if (py > this.CANVAS_HEIGHT - 50) break;
         }
         
         ctx.stroke();
         ctx.setLineDash([]);
+        
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
     },
     
     drawPigHealthBar(ctx, pig) {
@@ -839,33 +993,200 @@ const Game = {
         ctx.fillStyle = '#228B22';
         
         ctx.beginPath();
-        ctx.arc(-r * 0.6, -r * 0.6, r * 0.2, 0, Math.PI * 2);
-        ctx.arc(r * 0.6, -r * 0.6, r * 0.2, 0, Math.PI * 2);
+        ctx.arc(-r * 0.7, -r * 0.5, r * 0.25, 0, Math.PI * 2);
+        ctx.arc(r * 0.7, -r * 0.5, r * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = '#32CD32';
+        ctx.beginPath();
+        ctx.arc(-r * 0.7, -r * 0.5, r * 0.15, 0, Math.PI * 2);
+        ctx.arc(r * 0.7, -r * 0.5, r * 0.15, 0, Math.PI * 2);
         ctx.fill();
         
         ctx.fillStyle = 'white';
         ctx.beginPath();
-        ctx.arc(-r * 0.3, -r * 0.1, r * 0.2, 0, Math.PI * 2);
-        ctx.arc(r * 0.3, -r * 0.1, r * 0.2, 0, Math.PI * 2);
+        ctx.arc(-r * 0.35, -r * 0.15, r * 0.22, 0, Math.PI * 2);
+        ctx.arc(r * 0.35, -r * 0.15, r * 0.22, 0, Math.PI * 2);
         ctx.fill();
+        
+        ctx.strokeStyle = '#228B22';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.55, -r * 0.45);
+        ctx.lineTo(-r * 0.15, -r * 0.35);
+        ctx.moveTo(r * 0.55, -r * 0.45);
+        ctx.lineTo(r * 0.15, -r * 0.35);
+        ctx.stroke();
         
         ctx.fillStyle = 'black';
         ctx.beginPath();
-        ctx.arc(-r * 0.3, -r * 0.1, r * 0.1, 0, Math.PI * 2);
-        ctx.arc(r * 0.3, -r * 0.1, r * 0.1, 0, Math.PI * 2);
+        ctx.arc(-r * 0.35, -r * 0.1, r * 0.1, 0, Math.PI * 2);
+        ctx.arc(r * 0.35, -r * 0.1, r * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(-r * 0.32, -r * 0.13, r * 0.04, 0, Math.PI * 2);
+        ctx.arc(r * 0.38, -r * 0.13, r * 0.04, 0, Math.PI * 2);
         ctx.fill();
         
         ctx.strokeStyle = '#FF69B4';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, r * 0.2, r * 0.3, 0, Math.PI * 2);
+        ctx.ellipse(0, r * 0.25, r * 0.3, r * 0.2, 0, 0, Math.PI * 2);
         ctx.stroke();
         
         ctx.fillStyle = '#FF69B4';
         ctx.beginPath();
-        ctx.arc(-r * 0.1, r * 0.2, r * 0.08, 0, Math.PI * 2);
-        ctx.arc(r * 0.1, r * 0.2, r * 0.08, 0, Math.PI * 2);
+        ctx.ellipse(-r * 0.12, r * 0.22, r * 0.06, r * 0.05, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.12, r * 0.22, r * 0.06, r * 0.05, 0, 0, Math.PI * 2);
         ctx.fill();
+        
+        ctx.fillStyle = 'rgba(255, 182, 193, 0.5)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.5, r * 0.2, r * 0.12, r * 0.08, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.5, r * 0.2, r * 0.12, r * 0.08, 0, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.restore();
+    },
+    
+    drawBirdFace(ctx, bird) {
+        const x = bird.position.x;
+        const y = bird.position.y;
+        const r = bird.circleRadius || bird.radius || 18;
+        
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(bird.angle);
+        
+        ctx.fillStyle = '#FFE4B5';
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.3, r * 0.6, r * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(-r * 0.3, -r * 0.2, r * 0.25, 0, Math.PI * 2);
+        ctx.arc(r * 0.3, -r * 0.2, r * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'black';
+        ctx.beginPath();
+        ctx.arc(-r * 0.3, -r * 0.15, r * 0.12, 0, Math.PI * 2);
+        ctx.arc(r * 0.3, -r * 0.15, r * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(-r * 0.26, -r * 0.2, r * 0.05, 0, Math.PI * 2);
+        ctx.arc(r * 0.34, -r * 0.2, r * 0.05, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.55, -r * 0.5);
+        ctx.lineTo(-r * 0.1, -r * 0.4);
+        ctx.moveTo(r * 0.55, -r * 0.5);
+        ctx.lineTo(r * 0.1, -r * 0.4);
+        ctx.stroke();
+        
+        ctx.fillStyle = '#FFD700';
+        ctx.beginPath();
+        ctx.moveTo(r * 0.2, 0);
+        ctx.lineTo(r * 0.6, r * 0.05);
+        ctx.lineTo(r * 0.2, r * 0.1);
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.fillStyle = '#FFA500';
+        ctx.beginPath();
+        ctx.moveTo(r * 0.2, 0);
+        ctx.lineTo(r * 0.6, -r * 0.05);
+        ctx.lineTo(r * 0.2, -r * 0.1);
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.restore();
+    },
+    
+    drawBlockTexture(ctx, block) {
+        const x = block.position.x;
+        const y = block.position.y;
+        const w = block.bounds.max.x - block.bounds.min.x;
+        const h = block.bounds.max.y - block.bounds.min.y;
+        
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(block.angle);
+        
+        if (block.blockType === 'glass') {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 1;
+            
+            ctx.beginPath();
+            ctx.moveTo(-w/2 + w*0.2, -h/2 + h*0.3);
+            ctx.lineTo(-w/2 + w*0.6, -h/2 + h*0.8);
+            ctx.moveTo(-w/2 + w*0.1, -h/2 + h*0.6);
+            ctx.lineTo(-w/2 + w*0.4, -h/2 + h*0.2);
+            ctx.moveTo(-w/2 + w*0.7, -h/2 + h*0.4);
+            ctx.lineTo(-w/2 + w*0.9, -h/2 + h*0.7);
+            ctx.stroke();
+            
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.moveTo(-w/2 + 5, -h/2 + 5);
+            ctx.lineTo(-w/2 + w*0.4, -h/2 + 5);
+            ctx.lineTo(-w/2 + 5, -h/2 + h*0.4);
+            ctx.closePath();
+            ctx.fill();
+            
+        } else if (block.blockType === 'wood') {
+            ctx.strokeStyle = 'rgba(101, 67, 33, 0.4)';
+            ctx.lineWidth = 1;
+            
+            const lines = Math.floor(h / 8);
+            for (let i = 1; i < lines; i++) {
+                ctx.beginPath();
+                ctx.moveTo(-w/2, -h/2 + i * 8);
+                ctx.bezierCurveTo(
+                    -w/2 + w*0.3, -h/2 + i * 8 + (Math.random() - 0.5) * 4,
+                    -w/2 + w*0.7, -h/2 + i * 8 + (Math.random() - 0.5) * 4,
+                    w/2, -h/2 + i * 8
+                );
+                ctx.stroke();
+            }
+            
+            ctx.strokeStyle = 'rgba(101, 67, 33, 0.6)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(-w/2, -h/2, w, h);
+            
+        } else if (block.blockType === 'stone') {
+            ctx.fillStyle = 'rgba(80, 80, 80, 0.5)';
+            
+            for (let i = 0; i < 15; i++) {
+                const px = -w/2 + Math.random() * w;
+                const py = -h/2 + Math.random() * h;
+                const pr = 2 + Math.random() * 3;
+                
+                ctx.beginPath();
+                ctx.arc(px, py, pr, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            ctx.fillStyle = 'rgba(150, 150, 150, 0.3)';
+            ctx.beginPath();
+            ctx.moveTo(-w/2 + 5, -h/2 + 5);
+            ctx.lineTo(-w/2 + w*0.3, -h/2 + 5);
+            ctx.lineTo(-w/2 + 5, -h/2 + h*0.2);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.strokeStyle = 'rgba(40, 40, 40, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(-w/2, -h/2, w, h);
+        }
         
         ctx.restore();
     },

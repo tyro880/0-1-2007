@@ -12,6 +12,8 @@ const Editor = {
     isDragging: false,
     mouse: null,
     
+    slingshotMarker: null,
+    
     start() {
         this.initMatter();
         UI.hideMainMenu();
@@ -19,6 +21,9 @@ const Editor = {
         this.bindEditorEvents();
         this.createGround();
         this.showGrid();
+        
+        this.slingshot = null;
+        this.slingshotMarker = null;
     },
     
     initMatter() {
@@ -71,7 +76,85 @@ const Editor = {
             this.isDragging = false;
         });
         
+        Events.on(this.render, 'afterRender', () => this.draw());
+        
         this.render.mouse = this.mouse;
+    },
+    
+    draw() {
+        const ctx = this.render.context;
+        
+        if (this.slingshot) {
+            this.drawSlingshotMarker(ctx);
+        }
+    },
+    
+    drawSlingshotMarker(ctx) {
+        const s = this.slingshot;
+        
+        ctx.save();
+        ctx.globalAlpha = 0.8;
+        
+        ctx.fillStyle = '#5D4037';
+        ctx.fillRect(s.x - 8, s.y - 120, 16, 120);
+        
+        ctx.save();
+        ctx.translate(s.x - 30, s.y - 100);
+        ctx.rotate(-0.4);
+        ctx.fillRect(-6, -40, 12, 50);
+        ctx.restore();
+        
+        ctx.save();
+        ctx.translate(s.x + 30, s.y - 100);
+        ctx.rotate(0.4);
+        ctx.fillRect(-6, -40, 12, 50);
+        ctx.restore();
+        
+        ctx.fillStyle = '#8D6E63';
+        
+        ctx.save();
+        ctx.translate(s.x - 30, s.y - 100);
+        ctx.rotate(-0.4);
+        ctx.beginPath();
+        ctx.arc(0, -40, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        
+        ctx.save();
+        ctx.translate(s.x + 30, s.y - 100);
+        ctx.rotate(0.4);
+        ctx.beginPath();
+        ctx.arc(0, -40, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        
+        ctx.strokeStyle = '#A0522D';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([5, 5]);
+        
+        const leftAnchor = {
+            x: s.x - 30 + Math.cos(-0.4) * 0 + Math.sin(-0.4) * (-40),
+            y: s.y - 100 + Math.sin(-0.4) * 0 - Math.cos(-0.4) * (-40)
+        };
+        
+        const rightAnchor = {
+            x: s.x + 30 + Math.cos(0.4) * 0 + Math.sin(0.4) * (-40),
+            y: s.y - 100 + Math.sin(0.4) * 0 - Math.cos(0.4) * (-40)
+        };
+        
+        ctx.beginPath();
+        ctx.moveTo(leftAnchor.x, leftAnchor.y);
+        ctx.lineTo(rightAnchor.x, rightAnchor.y);
+        ctx.stroke();
+        
+        ctx.setLineDash([]);
+        
+        ctx.fillStyle = '#FFD700';
+        ctx.font = 'bold 12px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('弹弓', s.x, s.y - 140);
+        
+        ctx.restore();
     },
     
     bindEditorEvents() {
@@ -89,8 +172,11 @@ const Editor = {
             if (this.isDragging) return;
             
             const rect = canvas.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
+            const scaleX = Game.CANVAS_WIDTH / rect.width;
+            const scaleY = Game.CANVAS_HEIGHT / rect.height;
+            
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
             
             const snappedX = Math.round(x / 40) * 40;
             const snappedY = Math.round(y / 40) * 40;
@@ -113,6 +199,24 @@ const Editor = {
         
         if (this.selectedTool === 'slingshot') {
             this.slingshot = { x, y };
+            
+            if (this.slingshotMarker) {
+                World.remove(this.world, this.slingshotMarker);
+            }
+            
+            this.slingshotMarker = Bodies.rectangle(x, y, 60, 80, {
+                isStatic: true,
+                isSensor: true,
+                isEditorObject: true,
+                isSlingshotMarker: true,
+                render: {
+                    visible: false
+                }
+            });
+            
+            World.add(this.world, this.slingshotMarker);
+            this.objects.push(this.slingshotMarker);
+            
             return;
         }
         
@@ -157,7 +261,7 @@ const Editor = {
     
     getToolColor() {
         switch (this.selectedTool) {
-            case 'glass': return '#87CEEB';
+            case 'glass': return 'rgba(135, 206, 235, 0.85)';
             case 'wood': return '#8B4513';
             case 'stone': return '#696969';
             case 'pig': return '#32CD32';
@@ -176,6 +280,11 @@ const Editor = {
     
     deleteSelectedObject() {
         const { World } = Matter;
+        
+        if (this.selectedObject && this.selectedObject.isSlingshotMarker) {
+            this.slingshot = null;
+            this.slingshotMarker = null;
+        }
         
         const index = this.objects.indexOf(this.selectedObject);
         if (index !== -1) {
@@ -226,7 +335,7 @@ const Editor = {
         const levelData = this.exportLevel();
         
         if (!levelData.slingshot) {
-            alert('请先放置弹弓！');
+            alert('请先放置弹弓！点击左侧"弹弓"按钮，然后在画布上点击放置。');
             return;
         }
         
@@ -250,6 +359,8 @@ const Editor = {
         };
         
         this.objects.forEach(obj => {
+            if (obj.isSlingshotMarker) return;
+            
             if (obj.editorType === 'pig') {
                 levelData.objects.push({
                     type: 'pig',
@@ -276,7 +387,7 @@ const Editor = {
         const levelData = this.exportLevel();
         
         if (!this.slingshot) {
-            alert('请先放置弹弓！');
+            alert('请先放置弹弓！点击左侧"弹弓"按钮，然后在画布上点击放置。');
             return;
         }
         
@@ -298,6 +409,7 @@ const Editor = {
         
         this.objects = [];
         this.slingshot = null;
+        this.slingshotMarker = null;
     },
     
     stop() {
@@ -317,6 +429,7 @@ const Editor = {
         
         this.objects = [];
         this.slingshot = null;
+        this.slingshotMarker = null;
         this.selectedObject = null;
     }
 };
