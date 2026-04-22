@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>愤怒的小鸟 - 物理弹射破坏游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        #gameContainer {
+            position: relative;
+            background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 50%, #98D8AA 100%);
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+        }
+
+        /* 主菜单样式 */
+        #mainMenu {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.1);
+            z-index: 100;
+        }
+
+        #mainMenu h1 {
+            font-size: 48px;
+            color: #333;
+            margin-bottom: 40px;
+            text-shadow: 2px 2px 4px rgba(255, 255, 255, 0.8);
+        }
+
+        .menu-btn {
+            padding: 15px 40px;
+            margin: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            min-width: 200px;
+        }
+
+        .btn-start {
+            background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+            color: white;
+        }
+
+        .btn-start:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(76, 175, 80, 0.4);
+        }
+
+        .btn-editor {
+            background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%);
+            color: white;
+        }
+
+        .btn-editor:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(33, 150, 243, 0.4);
+        }
+
+        .btn-custom {
+            background: linear-gradient(135deg, #FF9800 0%, #F57C00 100%);
+            color: white;
+        }
+
+        .btn-custom:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(255, 152, 0, 0.4);
+        }
+
+        .btn-help {
+            background: linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%);
+            color: white;
+        }
+
+        .btn-help:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(156, 39, 176, 0.4);
+        }
+
+        /* 操作说明弹窗 */
+        #helpModal, #pauseModal, #levelCompleteModal, #gameOverModal, #customLevelsModal {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 200;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            max-width: 600px;
+            max-height: 80%;
+            overflow-y: auto;
+        }
+
+        .modal-content h2 {
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .modal-content p {
+            margin-bottom: 10px;
+            line-height: 1.6;
+            color: #555;
+        }
+
+        .modal-btn {
+            padding: 10px 25px;
+            margin: 10px 5px;
+            font-size: 16px;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-close {
+            background: #f0f0f0;
+            color: #333;
+        }
+
+        .btn-close:hover {
+            background: #e0e0e0;
+        }
+
+        .btn-resume {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-resume:hover {
+            background: #45a049;
+        }
+
+        .btn-menu {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-menu:hover {
+            background: #d32f2f;
+        }
+
+        .btn-next {
+            background: #2196F3;
+            color: white;
+        }
+
+        .btn-next:hover {
+            background: #1976D2;
+        }
+
+        .btn-retry {
+            background: #FF9800;
+            color: white;
+        }
+
+        .btn-retry:hover {
+            background: #F57C00;
+        }
+
+        /* 星星评价 */
+        .stars {
+            font-size: 48px;
+            margin: 20px 0;
+        }
+
+        .star {
+            color: #ddd;
+            margin: 0 5px;
+        }
+
+        .star.active {
+            color: #FFD700;
+        }
+
+        /* 游戏 HUD */
+        #gameHUD {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px 20px;
+            display: none;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.2);
+            z-index: 50;
+        }
+
+        .hud-left, .hud-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .hud-item {
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        #pauseBtn {
+            padding: 8px 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 2px solid white;
+            border-radius: 20px;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #pauseBtn:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        /* 底部弹药栏 */
+        #ammoBar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            gap: 30px;
+            background: rgba(0, 0, 0, 0.2);
+            z-index: 50;
+        }
+
+        .ammo-item {
+            position: relative;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .ammo-item.selected {
+            border: 4px solid #FFD700;
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+        }
+
+        .ammo-item.disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .ammo-normal {
+            background: radial-gradient(circle at 30% 30%, #ff6b6b, #c92a2a);
+        }
+
+        .ammo-bomb {
+            background: radial-gradient(circle at 30% 30%, #495057, #212529);
+        }
+
+        .ammo-split {
+            background: radial-gradient(circle at 30% 30%, #69db7c, #2f9e44);
+        }
+
+        .ammo-count {
+            display: none;
+        }
+
+        /* 编辑器样式 */
+        #editorHUD {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 10px 20px;
+            display: none;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.3);
+            z-index: 50;
+        }
+
+        #editorHUD h2 {
+            color: white;
+            font-size: 18px;
+        }
+
+        .editor-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .editor-btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 20px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-play-test {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-play-test:hover {
+            background: #45a049;
+        }
+
+        .btn-save {
+            background: #2196F3;
+            color: white;
+        }
+
+        .btn-save:hover {
+            background: #1976D2;
+        }
+
+        .btn-clear {
+            background: #FF9800;
+            color: white;
+        }
+
+        .btn-clear:hover {
+            background: #F57C00;
+        }
+
+        /* 编辑器左侧素材栏 */
+        #editorPanel {
+            position: absolute;
+            top: 60px;
+            left: 10px;
+            width: 120px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 10px;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 50;
+        }
+
+        .editor-tool {
+            padding: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.3s ease;
+            font-size: 12px;
+        }
+
+        .editor-tool:hover {
+            background: #f0f0f0;
+        }
+
+        .editor-tool.selected {
+            border-color: #FFD700;
+            background: #fff3cd;
+        }
+
+        .tool-glass {
+            border-left: 4px solid #87CEEB;
+        }
+
+        .tool-wood {
+            border-left: 4px solid #8B4513;
+        }
+
+        .tool-stone {
+            border-left: 4px solid #696969;
+        }
+
+        .tool-pig {
+            border-left: 4px solid #32CD32;
+        }
+
+        .tool-slingshot {
+            border-left: 4px solid #FF6347;
+        }
+
+        /* 自定义关卡列表 */
+        #customLevelsList {
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 20px 0;
+        }
+
+        .level-item {
+            padding: 15px;
+            margin: 10px 0;
+            background: #f9f9f9;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .level-item p {
+            margin: 0;
+            font-weight: bold;
+        }
+
+        .level-btn {
+            padding: 5px 15px;
+            margin-left: 10px;
+            border: none;
+            border-radius: 15px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .btn-play-level {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-play-level:hover {
+            background: #45a049;
+        }
+
+        .btn-delete-level {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-delete-level:hover {
+            background: #d32f2f;
+        }
+
+        /* 窗口太小提示 */
+        #tooSmallWarning {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            z-index: 1000;
+        }
+
+        #tooSmallWarning h2 {
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        
+        <!-- 主菜单 -->
+        <div id="mainMenu">
+            <h1>愤怒的小鸟</h1>
+            <button class="menu-btn btn-start" id="startGameBtn">开始游戏</button>
+            <button class="menu-btn btn-editor" id="editorBtn">关卡编辑器</button>
+            <button class="menu-btn btn-custom" id="customLevelsBtn">自定义关卡</button>
+            <button class="menu-btn btn-help" id="helpBtn">操作说明</button>
+        </div>
+
+        <!-- 操作说明弹窗 -->
+        <div id="helpModal">
+            <div class="modal-content">
+                <h2>操作说明</h2>
+                <p><strong>游戏操作：</strong></p>
+                <p>1. 点击并按住弹弓上的小鸟，向后拖拽</p>
+                <p>2. 松开鼠标发射小鸟</p>
+                <p>3. 拖拽时虚线显示预测轨迹</p>
+                <p>4. 底部弹药栏可以切换不同类型的小鸟</p>
+                <p><strong>弹药类型：</strong></p>
+                <p><span style="color: #c92a2a;">●</span> 普通球：标准圆形，无特殊效果</p>
+                <p><span style="color: #212529;">●</span> 炸弹球：发射后2秒自动爆炸</p>
+                <p><span style="color: #2f9e44;">●</span> 分裂球：飞行中按空格键分裂成3个</p>
+                <p><strong>材质说明：</strong></p>
+                <p><span style="color: #87CEEB;">■</span> 玻璃：密度低，易碎</p>
+                <p><span style="color: #8B4513;">■</span> 木头：中等密度，抗打击一般</p>
+                <p><span style="color: #696969;">■</span> 石头：密度很高，基本不会碎</p>
+                <p><strong>目标：</strong>消灭所有绿色小猪！</p>
+                <button class="modal-btn btn-close" id="closeHelpBtn">关闭</button>
+            </div>
+        </div>
+
+        <!-- 暂停弹窗 -->
+        <div id="pauseModal">
+            <div class="modal-content">
+                <h2>游戏暂停</h2>
+                <div style="display: flex; justify-content: center; gap: 10px; margin-top: 20px;">
+                    <button class="modal-btn btn-resume" id="resumeBtn">继续游戏</button>
+                    <button class="modal-btn btn-menu" id="backToMenuBtn">返回菜单</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 过关弹窗 -->
+        <div id="levelCompleteModal">
+            <div class="modal-content">
+                <h2>关卡完成！</h2>
+                <div class="stars" id="starsDisplay">
+                    <span class="star">★</span>
+                    <span class="star">★</span>
+                    <span class="star">★</span>
+                </div>
+                <p style="text-align: center; margin: 20px 0;" id="levelCompleteText">剩余弹药: 0</p>
+                <div style="display: flex; justify-content: center; gap: 10px;">
+                    <button class="modal-btn btn-retry" id="retryLevelBtn">重玩本关</button>
+                    <button class="modal-btn btn-next" id="nextLevelBtn">下一关</button>
+                    <button class="modal-btn btn-menu" id="levelCompleteMenuBtn">返回菜单</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 失败弹窗 -->
+        <div id="gameOverModal">
+            <div class="modal-content">
+                <h2>游戏结束</h2>
+                <p style="text-align: center; margin: 20px 0;">弹药用完了，还没消灭所有小猪！</p>
+                <div style="display: flex; justify-content: center; gap: 10px;">
+                    <button class="modal-btn btn-retry" id="retryGameOverBtn">重玩本关</button>
+                    <button class="modal-btn btn-menu" id="gameOverMenuBtn">返回菜单</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 自定义关卡弹窗 -->
+        <div id="customLevelsModal">
+            <div class="modal-content">
+                <h2>自定义关卡</h2>
+                <div id="customLevelsList">
+                    <p style="text-align: center; color: #999;">暂无自定义关卡，快去编辑器创建吧！</p>
+                </div>
+                <div style="display: flex; justify-content: center;">
+                    <button class="modal-btn btn-close" id="closeCustomLevelsBtn">关闭</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 游戏 HUD -->
+        <div id="gameHUD">
+            <div class="hud-left">
+                <div class="hud-item" id="scoreDisplay">分数: 0</div>
+                <div class="hud-item" id="ammoDisplay">剩余弹药: 0</div>
+            </div>
+            <div class="hud-right">
+                <div class="hud-item" id="levelDisplay">关卡: 1/5</div>
+                <button id="pauseBtn">暂停</button>
+            </div>
+        </div>
+
+        <!-- 底部弹药栏 -->
+        <div id="ammoBar">
+            <div class="ammo-item ammo-normal selected" id="ammoNormal">
+                <span class="ammo-count" id="normalCount">3</span>
+            </div>
+            <div class="ammo-item ammo-bomb" id="ammoBomb">
+                <span class="ammo-count" id="bombCount">2</span>
+            </div>
+            <div class="ammo-item ammo-split" id="ammoSplit">
+                <span class="ammo-count" id="splitCount">1</span>
+            </div>
+        </div>
+
+        <!-- 编辑器 HUD -->
+        <div id="editorHUD">
+            <h2>关卡编辑器</h2>
+            <div class="editor-buttons">
+                <button class="editor-btn btn-play-test" id="playTestBtn">试玩</button>
+                <button class="editor-btn btn-save" id="saveLevelBtn">保存</button>
+                <button class="editor-btn btn-clear" id="clearEditorBtn">清空</button>
+                <button class="editor-btn btn-menu" id="editorMenuBtn">返回菜单</button>
+            </div>
+        </div>
+
+        <!-- 编辑器左侧素材栏 -->
+        <div id="editorPanel">
+            <div class="editor-tool tool-glass selected" data-tool="glass">玻璃块</div>
+            <div class="editor-tool tool-wood" data-tool="wood">木块</div>
+            <div class="editor-tool tool-stone" data-tool="stone">石块</div>
+            <div class="editor-tool tool-pig" data-tool="pig">小猪</div>
+            <div class="editor-tool tool-slingshot" data-tool="slingshot">弹弓</div>
+        </div>
+
+        <!-- 窗口太小提示 -->
+        <div id="tooSmallWarning">
+            <h2>窗口太小</h2>
+            <p>请放大浏览器窗口以继续游戏</p>
+            <p>最小宽度: 800px</p>
+        </div>
+    </div>
+
+    <!-- Matter.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    
+    <!-- 游戏模块 -->
+    <script src="js/levels.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/editor.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/main.js"></script>
+</body>
+</html>
