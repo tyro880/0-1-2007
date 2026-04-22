@@ -16,6 +16,7 @@ const Editor = {
     mouseDownPos: null,
     isMouseDown: false,
     mouseDownTime: 0,
+    dragOffset: null,
     
     start() {
         this.initMatter();
@@ -240,48 +241,62 @@ const Editor = {
         const clickedObject = this.findObjectAt(mousePos.x, mousePos.y);
         if (clickedObject) {
             this.selectedObject = clickedObject;
+            this.dragOffset = {
+                x: clickedObject.position.x - mousePos.x,
+                y: clickedObject.position.y - mousePos.y
+            };
+            this.isDragging = true;
             return;
         }
         
         this.selectedObject = null;
+        this.dragOffset = null;
     },
     
     onMouseMove(e) {
-        if (!this.isMouseDown) return;
-        
         const mousePos = this.getMousePos(e);
-        if (!mousePos || !this.mouseDownPos) return;
+        if (!mousePos) return;
         
-        const dx = Math.abs(mousePos.x - this.mouseDownPos.x);
-        const dy = Math.abs(mousePos.y - this.mouseDownPos.y);
-        
-        if (dx > 5 || dy > 5) {
-            this.isDragging = true;
+        if (this.isDragging && this.selectedObject && this.dragOffset) {
+            const { Body } = Matter;
+            const newX = mousePos.x + this.dragOffset.x;
+            const newY = mousePos.y + this.dragOffset.y;
+            Body.setPosition(this.selectedObject, { x: newX, y: newY });
+        } else if (this.isMouseDown && this.mouseDownPos) {
+            const dx = Math.abs(mousePos.x - this.mouseDownPos.x);
+            const dy = Math.abs(mousePos.y - this.mouseDownPos.y);
+            if (dx > 5 || dy > 5) {
+                this.isDragging = true;
+            }
         }
     },
     
     onMouseUp(e) {
         const mousePos = this.getMousePos(e);
-        if (!mousePos) {
-            this.isMouseDown = false;
-            this.mouseDownPos = null;
-            return;
-        }
         
-        const elapsed = Date.now() - this.mouseDownTime;
-        const dx = Math.abs(mousePos.x - (this.mouseDownPos?.x || mousePos.x));
-        const dy = Math.abs(mousePos.y - (this.mouseDownPos?.y || mousePos.y));
-        
-        if (!this.isDragging && elapsed < 300 && dx < 10 && dy < 10) {
-            const snappedX = Math.round(mousePos.x / 40) * 40;
-            const snappedY = Math.round(mousePos.y / 40) * 40;
+        if (this.isDragging && this.selectedObject) {
+            this.snapToGrid(this.selectedObject);
             
-            this.placeObject(snappedX, snappedY);
+            if (this.selectedObject.isSlingshotMarker && this.slingshot) {
+                this.slingshot.x = this.selectedObject.position.x;
+                this.slingshot.y = this.selectedObject.position.y;
+            }
+        } else if (!this.isDragging && this.mouseDownPos && mousePos) {
+            const elapsed = Date.now() - this.mouseDownTime;
+            const dx = Math.abs(mousePos.x - this.mouseDownPos.x);
+            const dy = Math.abs(mousePos.y - this.mouseDownPos.y);
+            
+            if (elapsed < 300 && dx < 10 && dy < 10) {
+                const snappedX = Math.round(mousePos.x / 40) * 40;
+                const snappedY = Math.round(mousePos.y / 40) * 40;
+                this.placeObject(snappedX, snappedY);
+            }
         }
         
         this.isMouseDown = false;
         this.isDragging = false;
         this.mouseDownPos = null;
+        this.dragOffset = null;
     },
     
     findObjectAt(x, y) {

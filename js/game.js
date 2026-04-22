@@ -209,21 +209,37 @@ const Game = {
     },
     
     createSlingshot(x, y) {
+        const leftAngle = -0.4;
+        const rightAngle = 0.4;
+        const anchorOffset = -40;
+        
+        const leftAnchorX = x - 30 + Math.cos(leftAngle) * 0 + Math.sin(leftAngle) * anchorOffset;
+        const leftAnchorY = y - 100 + Math.sin(leftAngle) * 0 - Math.cos(leftAngle) * anchorOffset;
+        
+        const rightAnchorX = x + 30 + Math.cos(rightAngle) * 0 + Math.sin(rightAngle) * anchorOffset;
+        const rightAnchorY = y - 100 + Math.sin(rightAngle) * 0 - Math.cos(rightAngle) * anchorOffset;
+        
+        const middleAnchorX = (leftAnchorX + rightAnchorX) / 2;
+        const middleAnchorY = (leftAnchorY + rightAnchorY) / 2;
+        
         this.slingshot = {
             x: x,
             y: y,
-            anchorY: y - 60,
+            anchorX: middleAnchorX,
+            anchorY: middleAnchorY,
+            leftAnchor: { x: leftAnchorX, y: leftAnchorY },
+            rightAnchor: { x: rightAnchorX, y: rightAnchorY },
             width: 20,
             height: 120,
             leftBranch: {
                 x: x - 30,
                 y: y - 100,
-                angle: -0.4
+                angle: leftAngle
             },
             rightBranch: {
                 x: x + 30,
                 y: y - 100,
-                angle: 0.4
+                angle: rightAngle
             }
         };
     },
@@ -346,7 +362,7 @@ const Game = {
         const props = birdProps[this.selectedAmmo];
         
         this.activeBird = Bodies.circle(
-            this.slingshot.x,
+            this.slingshot.anchorX,
             this.slingshot.anchorY,
             props.radius,
             {
@@ -428,7 +444,7 @@ const Game = {
         if (!mousePos) return;
         
         const slingshotCenter = {
-            x: this.slingshot.x,
+            x: this.slingshot.anchorX,
             y: this.slingshot.anchorY
         };
         
@@ -457,7 +473,7 @@ const Game = {
         if (this.activeBird) {
             const birdPos = this.activeBird.position;
             const slingshotCenter = {
-                x: this.slingshot.x,
+                x: this.slingshot.anchorX,
                 y: this.slingshot.anchorY
             };
             
@@ -489,7 +505,7 @@ const Game = {
         
         const birdPos = this.activeBird.position;
         const slingshotCenter = {
-            x: this.slingshot.x,
+            x: this.slingshot.anchorX,
             y: this.slingshot.anchorY
         };
         
@@ -971,7 +987,7 @@ const Game = {
         
         const birdPos = this.activeBird.position;
         const slingshotCenter = {
-            x: this.slingshot.x,
+            x: this.slingshot.anchorX,
             y: this.slingshot.anchorY
         };
         
