@@ -41,9 +41,13 @@ const Game = {
     mouseDownPos: null,
     mouseWasDown: false,
     
+    gameStateChecked: false,
+    checkStateTimeout: null,
+    
     start(levelIndex, isCustom = false) {
         this.currentLevel = levelIndex;
         this.isCustomLevel = isCustom;
+        this.gameStateChecked = false;
         
         this.initMatter();
         this.loadLevel(levelIndex, isCustom);
@@ -57,6 +61,7 @@ const Game = {
     startCustomLevel(levelData) {
         this.isCustomLevel = true;
         this.levelData = levelData;
+        this.gameStateChecked = false;
         
         this.initMatter();
         this.loadLevelData(levelData);
@@ -106,6 +111,7 @@ const Game = {
                 }
             }
         });
+        
         World.add(this.world, mouseConstraint);
         
         Events.on(this.engine, 'beforeUpdate', () => this.update());
@@ -134,6 +140,12 @@ const Game = {
         this.activeBird = null;
         this.splitAvailable = false;
         this.mouseWasDown = false;
+        this.gameStateChecked = false;
+        
+        if (this.checkStateTimeout) {
+            clearTimeout(this.checkStateTimeout);
+            this.checkStateTimeout = null;
+        }
         
         this.createGround();
         this.createSlingshot(levelData.slingshot.x, levelData.slingshot.y);
@@ -398,9 +410,9 @@ const Game = {
         const dy = mousePos.y - birdCenter.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         
-        const clickRadius = birdRadius + 30;
+        const clickRadius = birdRadius + 50;
         
-        if (dist < clickRadius || mousePos.x < this.slingshot.x + 50) {
+        if (dist < clickRadius || mousePos.x < this.slingshot.x + 80) {
             this.isAiming = true;
             this.mouseDownTime = Date.now();
             this.mouseDownPos = { ...mousePos };
@@ -424,7 +436,7 @@ const Game = {
         const dy = mousePos.y - slingshotCenter.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
         
-        const maxPull = 180;
+        const maxPull = 200;
         
         if (dist > maxPull) {
             const angle = Math.atan2(dy, dx);
@@ -453,7 +465,7 @@ const Game = {
             const dy = birdPos.y - slingshotCenter.y;
             const pullDistance = Math.sqrt(dx * dx + dy * dy);
             
-            const minPullDistance = 15;
+            const minPullDistance = 10;
             
             if (pullDistance > minPullDistance) {
                 this.launchBird();
@@ -471,7 +483,7 @@ const Game = {
     },
     
     launchBird() {
-        const { Body } = Matter;
+        const { Body, World } = Matter;
         
         if (!this.activeBird) return;
         
@@ -485,17 +497,44 @@ const Game = {
         const dy = slingshotCenter.y - birdPos.y;
         const pullDistance = Math.sqrt(dx * dx + dy * dy);
         
-        const basePower = 0.012;
-        const distanceMultiplier = Math.min(pullDistance / 100, 1.5);
+        const basePower = 0.02;
+        const distanceMultiplier = Math.min(pullDistance / 100, 1.8);
         const power = basePower * distanceMultiplier;
         
-        const velocity = {
-            x: dx * power,
-            y: dy * power
-        };
+        const velocityX = dx * power;
+        const velocityY = dy * power;
         
-        Body.setStatic(this.activeBird, false);
-        Body.setVelocity(this.activeBird, velocity);
+        const birdRadius = this.activeBird.radius || 18;
+        const birdType = this.activeBird.birdType || 'normal';
+        const birdDensity = this.activeBird.density || 0.005;
+        const birdColor = this.activeBird.render.fillStyle;
+        
+        World.remove(this.world, this.activeBird);
+        
+        const { Bodies } = Matter;
+        const newBird = Bodies.circle(
+            birdPos.x,
+            birdPos.y,
+            birdRadius,
+            {
+                isStatic: false,
+                density: birdDensity,
+                restitution: 0.5,
+                friction: 0.3,
+                render: {
+                    fillStyle: birdColor
+                },
+                label: 'bird',
+                birdType: birdType,
+                radius: birdRadius
+            }
+        );
+        
+        World.add(this.world, newBird);
+        
+        Body.setVelocity(newBird, { x: velocityX, y: velocityY });
+        
+        this.activeBird = newBird;
         
         this.isLaunched = true;
         this.ammo[this.selectedAmmo]--;
@@ -525,7 +564,7 @@ const Game = {
         const { Bodies, Body, World } = Matter;
         
         const explosionRadius = 150;
-        const explosionForce = 0.05;
+        const explosionForce = 0.08;
         
         const center = this.activeBird.position;
         
@@ -545,18 +584,18 @@ const Game = {
                 });
                 
                 if (body.label === 'pig') {
-                    this.damagePig(body, 50);
+                    this.damagePig(body, 80);
                 } else if (body.label === 'block') {
                     this.damageBlock(body, body.breakThreshold);
                 }
             }
         });
         
-        for (let i = 0; i < 30; i++) {
-            this.createParticle(center.x, center.y, '#FF4500', 5 + Math.random() * 5);
+        for (let i = 0; i < 40; i++) {
+            this.createParticle(center.x, center.y, '#FF4500', 5 + Math.random() * 8);
         }
         
-        this.startShake(10, 300);
+        this.startShake(15, 400);
         
         World.remove(this.world, this.activeBird);
         this.activeBird = null;
@@ -576,7 +615,10 @@ const Game = {
         const speed = Math.sqrt(currentVel.x * currentVel.x + currentVel.y * currentVel.y);
         const angle = Math.atan2(currentVel.y, currentVel.x);
         
-        const splitAngles = [angle - 0.3, angle, angle + 0.3];
+        const splitAngles = [angle - 0.4, angle, angle + 0.4];
+        
+        const birdRadius = this.activeBird.radius || 16;
+        const birdDensity = this.activeBird.density || 0.004;
         
         World.remove(this.world, this.activeBird);
         
@@ -584,9 +626,9 @@ const Game = {
             const newBird = Bodies.circle(
                 currentPos.x,
                 currentPos.y,
-                this.activeBird.radius * 0.7,
+                birdRadius * 0.7,
                 {
-                    density: this.activeBird.density / 3,
+                    density: birdDensity / 3,
                     restitution: 0.5,
                     friction: 0.3,
                     render: {
@@ -594,14 +636,14 @@ const Game = {
                     },
                     label: 'bird',
                     birdType: 'split_child',
-                    radius: this.activeBird.radius * 0.7
+                    radius: birdRadius * 0.7
                 }
             );
             
             World.add(this.world, newBird);
             Body.setVelocity(newBird, {
-                x: Math.cos(sa) * speed * 1.2,
-                y: Math.sin(sa) * speed * 1.2
+                x: Math.cos(sa) * speed * 1.3,
+                y: Math.sin(sa) * speed * 1.3
             });
         });
         
@@ -613,7 +655,7 @@ const Game = {
         const { Bodies, World } = Matter;
         
         const angle = Math.random() * Math.PI * 2;
-        const speed = 2 + Math.random() * 5;
+        const speed = 3 + Math.random() * 7;
         
         const particle = Bodies.circle(x, y, size / 2, {
             density: 0.0005,
@@ -624,7 +666,7 @@ const Game = {
                 fillStyle: color
             },
             label: 'particle',
-            life: 60 + Math.random() * 60
+            life: 80 + Math.random() * 80
         });
         
         Body.setVelocity(particle, {
@@ -656,12 +698,12 @@ const Game = {
             
             const { Body } = Matter;
             Body.applyForce(pig, pig.position, {
-                x: (Math.random() - 0.5) * 0.1,
-                y: -0.2
+                x: (Math.random() - 0.5) * 0.15,
+                y: -0.25
             });
             
-            for (let i = 0; i < 10; i++) {
-                this.createParticle(pig.position.x, pig.position.y, '#32CD32', 3 + Math.random() * 4);
+            for (let i = 0; i < 15; i++) {
+                this.createParticle(pig.position.x, pig.position.y, '#32CD32', 3 + Math.random() * 5);
             }
         }
     },
@@ -676,8 +718,8 @@ const Game = {
             this.score += 500;
             UI.updateScore(this.score);
             
-            for (let i = 0; i < 8; i++) {
-                this.createParticle(block.position.x, block.position.y, block.particleColor, 4 + Math.random() * 6);
+            for (let i = 0; i < 10; i++) {
+                this.createParticle(block.position.x, block.position.y, block.particleColor, 4 + Math.random() * 8);
             }
             
             const { World } = Matter;
@@ -693,66 +735,77 @@ const Game = {
     update() {
         if (!this.isPlaying || this.isPaused) return;
         
-        const { Collision, Query } = Matter;
+        const { Collision, Query, Events, Body } = Matter;
         
         if (this.activeBird && this.isLaunched) {
+            const birdPos = this.activeBird.position;
             const birdSpeed = Math.sqrt(
                 this.activeBird.velocity.x ** 2 + 
                 this.activeBird.velocity.y ** 2
             );
             
-            if (birdSpeed < 0.5) {
-                const activeBird = this.activeBird;
-                setTimeout(() => {
-                    if (activeBird && activeBird.position) {
-                        this.checkGameState();
-                    }
-                }, 1500);
+            if (birdSpeed < 0.8 && !this.gameStateChecked) {
+                this.gameStateChecked = true;
+                if (this.checkStateTimeout) {
+                    clearTimeout(this.checkStateTimeout);
+                }
+                this.checkStateTimeout = setTimeout(() => {
+                    this.checkGameState();
+                }, 2000);
             }
+            
+            if (birdPos.x < -50 || birdPos.x > this.CANVAS_WIDTH + 50 || 
+                birdPos.y > this.CANVAS_HEIGHT + 50) {
+                if (!this.gameStateChecked) {
+                    this.gameStateChecked = true;
+                    const { World } = Matter;
+                    World.remove(this.world, this.activeBird);
+                    this.activeBird = null;
+                    setTimeout(() => {
+                        this.checkGameState();
+                    }, 500);
+                }
+            }
+            
+            const allBodies = [...this.blocks, ...this.pigs];
+            allBodies.forEach(body => {
+                if (body.isDestroyed || body.isDead) return;
+                
+                const dx = body.position.x - birdPos.x;
+                const dy = body.position.y - birdPos.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                
+                const bodyRadius = body.circleRadius || 40;
+                
+                if (dist < bodyRadius + 20 && birdSpeed > 3) {
+                    if (body.label === 'pig') {
+                        this.damagePig(body, birdSpeed * 15);
+                    } else if (body.label === 'block') {
+                        this.damageBlock(body, birdSpeed * 3);
+                    }
+                }
+            });
         }
         
         this.pigs.forEach(pig => {
-            if (!pig.isDead) {
-                const colliding = this.world.bodies.filter(body => {
-                    if (body === pig || body.label === 'ground') return false;
-                    
-                    const dx = body.position.x - pig.position.x;
-                    const dy = body.position.y - pig.position.y;
-                    const dist = Math.sqrt(dx * dx + dy * dy);
-                    
-                    return dist < 50;
-                });
+            if (pig.isDead) return;
+            
+            const pigPos = pig.position;
+            const pigRadius = pig.circleRadius || 20;
+            
+            this.blocks.forEach(block => {
+                if (block.isDestroyed) return;
                 
-                if (colliding.length > 0) {
-                    const totalSpeed = colliding.reduce((sum, body) => {
-                        const speed = Math.sqrt(body.velocity.x ** 2 + body.velocity.y ** 2);
-                        return sum + speed;
-                    }, 0);
-                    
-                    if (totalSpeed > 3) {
-                        this.damagePig(pig, totalSpeed * 10);
-                    }
-                }
-            }
-        });
-        
-        this.blocks.forEach(block => {
-            if (block.isDestroyed) return;
-            
-            const birdSpeed = this.activeBird ? Math.sqrt(
-                this.activeBird.velocity.x ** 2 + 
-                this.activeBird.velocity.y ** 2
-            ) : 0;
-            
-            if (birdSpeed > 5) {
-                const dx = block.position.x - (this.activeBird?.position?.x || 0);
-                const dy = block.position.y - (this.activeBird?.position?.y || 0);
+                const dx = block.position.x - pigPos.x;
+                const dy = block.position.y - pigPos.y;
                 const dist = Math.sqrt(dx * dx + dy * dy);
                 
-                if (dist < 50) {
-                    this.damageBlock(block, birdSpeed * 2);
+                const blockSpeed = Math.sqrt(block.velocity.x ** 2 + block.velocity.y ** 2);
+                
+                if (dist < 60 && blockSpeed > 2) {
+                    this.damagePig(pig, blockSpeed * 12);
                 }
-            }
+            });
         });
         
         this.particles = this.particles.filter(particle => {
@@ -873,7 +926,7 @@ const Game = {
         ctx.restore();
         
         ctx.strokeStyle = '#A0522D';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         
         const leftAnchor = {
             x: s.leftBranch.x + Math.cos(s.leftBranch.angle) * 0 + Math.sin(s.leftBranch.angle) * (-40),
@@ -885,7 +938,7 @@ const Game = {
             y: s.rightBranch.y + Math.sin(s.rightBranch.angle) * 0 - Math.cos(s.rightBranch.angle) * (-40)
         };
         
-        if (this.activeBird && this.activeBird.position) {
+        if (this.activeBird && this.activeBird.position && this.isAiming) {
             const birdPos = this.activeBird.position;
             
             ctx.beginPath();
@@ -926,17 +979,15 @@ const Game = {
         const dy = slingshotCenter.y - birdPos.y;
         const pullDistance = Math.sqrt(dx * dx + dy * dy);
         
-        const basePower = 0.012;
-        const distanceMultiplier = Math.min(pullDistance / 100, 1.5);
+        const basePower = 0.02;
+        const distanceMultiplier = Math.min(pullDistance / 100, 1.8);
         const power = basePower * distanceMultiplier;
         
-        const velocity = {
-            x: dx * power,
-            y: dy * power
-        };
+        const velocityX = dx * power;
+        const velocityY = dy * power;
         
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.setLineDash([10, 5]);
         ctx.lineWidth = 2;
         
         ctx.beginPath();
@@ -944,34 +995,48 @@ const Game = {
         
         let px = birdPos.x;
         let py = birdPos.y;
-        let vx = velocity.x;
-        let vy = velocity.y;
-        const gravity = this.engine.world.gravity.y * this.engine.timing.timeScale * 0.001;
+        let vx = velocityX;
+        let vy = velocityY;
         
-        for (let i = 0; i < 60; i++) {
+        const gravity = this.engine.world.gravity.y * 0.001;
+        const airResistance = 0.998;
+        
+        for (let i = 0; i < 80; i++) {
             px += vx;
             py += vy;
             vy += gravity;
+            vx *= airResistance;
+            vy *= airResistance;
             
-            ctx.lineTo(px, py);
+            if (i % 2 === 0) {
+                ctx.lineTo(px, py);
+            }
             
             if (py > this.CANVAS_HEIGHT - 50) break;
+            if (px < -50 || px > this.CANVAS_WIDTH + 50) break;
         }
         
         ctx.stroke();
         ctx.setLineDash([]);
         
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
         ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.arc(px, py, 8, 0, Math.PI * 2);
         ctx.fill();
+        
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
     },
     
     drawPigHealthBar(ctx, pig) {
-        const barWidth = 40;
-        const barHeight = 6;
+        const barWidth = 44;
+        const barHeight = 8;
         const x = pig.position.x - barWidth / 2;
-        const y = pig.position.y - pig.circleRadius - 15;
+        const y = pig.position.y - pig.circleRadius - 20;
+        
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillRect(x - 1, y - 1, barWidth + 2, barHeight + 2);
         
         ctx.fillStyle = '#333';
         ctx.fillRect(x, y, barWidth, barHeight);
@@ -979,6 +1044,10 @@ const Game = {
         const healthPercent = pig.health / pig.maxHealth;
         ctx.fillStyle = healthPercent > 0.5 ? '#4CAF50' : healthPercent > 0.25 ? '#FF9800' : '#f44336';
         ctx.fillRect(x, y, barWidth * healthPercent, barHeight);
+        
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, barWidth, barHeight);
     },
     
     drawPigFace(ctx, pig) {
@@ -1079,8 +1148,8 @@ const Game = {
         
         ctx.fillStyle = 'white';
         ctx.beginPath();
-        ctx.arc(-r * 0.26, -r * 0.2, r * 0.05, 0, Math.PI * 2);
-        ctx.arc(r * 0.34, -r * 0.2, r * 0.05, 0, Math.PI * 2);
+        ctx.arc(-r * 0.26, -r * 0.2, r * 0.04, 0, Math.PI * 2);
+        ctx.arc(r * 0.34, -r * 0.2, r * 0.04, 0, Math.PI * 2);
         ctx.fill();
         
         ctx.strokeStyle = 'black';
@@ -1210,8 +1279,9 @@ const Game = {
             setTimeout(() => {
                 if (this.isPlaying && !this.activeBird) {
                     this.spawnBird();
+                    this.gameStateChecked = false;
                 }
-            }, 500);
+            }, 800);
         }
     },
     
@@ -1220,6 +1290,10 @@ const Game = {
         
         if (this.bombTimer) {
             clearTimeout(this.bombTimer);
+        }
+        
+        if (this.checkStateTimeout) {
+            clearTimeout(this.checkStateTimeout);
         }
         
         const remaining = this.ammo.normal + this.ammo.bomb + this.ammo.split;
@@ -1241,6 +1315,10 @@ const Game = {
         
         if (this.bombTimer) {
             clearTimeout(this.bombTimer);
+        }
+        
+        if (this.checkStateTimeout) {
+            clearTimeout(this.checkStateTimeout);
         }
         
         UI.showGameOver();
@@ -1303,6 +1381,11 @@ const Game = {
         if (this.bombTimer) {
             clearTimeout(this.bombTimer);
             this.bombTimer = null;
+        }
+        
+        if (this.checkStateTimeout) {
+            clearTimeout(this.checkStateTimeout);
+            this.checkStateTimeout = null;
         }
         
         if (this.render) {

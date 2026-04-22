@@ -13,6 +13,9 @@ const Editor = {
     mouse: null,
     
     slingshotMarker: null,
+    mouseDownPos: null,
+    isMouseDown: false,
+    mouseDownTime: 0,
     
     start() {
         this.initMatter();
@@ -24,10 +27,11 @@ const Editor = {
         
         this.slingshot = null;
         this.slingshotMarker = null;
+        this.selectedObject = null;
     },
     
     initMatter() {
-        const { Engine, World, Render, Runner, Mouse, MouseConstraint, Events } = Matter;
+        const { Engine, World, Render, Runner, Mouse, MouseConstraint, Events, Body, Bodies } = Matter;
         
         this.engine = Engine.create();
         this.world = this.engine.world;
@@ -50,16 +54,18 @@ const Editor = {
         Render.run(this.render);
         
         this.mouse = Mouse.create(this.render.canvas);
+        
         const mouseConstraint = MouseConstraint.create(this.engine, {
             mouse: this.mouse,
             constraint: {
-                stiffness: 0.2,
+                stiffness: 0.8,
                 render: {
                     visible: false
                 }
             }
         });
-        World.add(this.world, mouseConstraint);
+        
+        mouseConstraint.constraint.label = 'editor_drag';
         
         Events.on(mouseConstraint, 'startdrag', (event) => {
             if (event.body && event.body.isEditorObject) {
@@ -71,6 +77,11 @@ const Editor = {
         Events.on(mouseConstraint, 'enddrag', (event) => {
             if (this.selectedObject) {
                 this.snapToGrid(this.selectedObject);
+                
+                if (this.selectedObject.isSlingshotMarker && this.slingshot) {
+                    this.slingshot.x = this.selectedObject.position.x;
+                    this.slingshot.y = this.selectedObject.position.y;
+                }
             }
             this.selectedObject = null;
             this.isDragging = false;
@@ -78,6 +89,7 @@ const Editor = {
         
         Events.on(this.render, 'afterRender', () => this.draw());
         
+        World.add(this.world, mouseConstraint);
         this.render.mouse = this.mouse;
     },
     
@@ -87,13 +99,17 @@ const Editor = {
         if (this.slingshot) {
             this.drawSlingshotMarker(ctx);
         }
+        
+        if (this.selectedObject && this.isDragging) {
+            this.drawSelectionHighlight(ctx, this.selectedObject);
+        }
     },
     
     drawSlingshotMarker(ctx) {
         const s = this.slingshot;
         
         ctx.save();
-        ctx.globalAlpha = 0.8;
+        ctx.globalAlpha = 0.85;
         
         ctx.fillStyle = '#5D4037';
         ctx.fillRect(s.x - 8, s.y - 120, 16, 120);
@@ -152,8 +168,27 @@ const Editor = {
         ctx.fillStyle = '#FFD700';
         ctx.font = 'bold 12px Arial';
         ctx.textAlign = 'center';
-        ctx.fillText('弹弓', s.x, s.y - 140);
+        ctx.fillText('弹弓', s.x, s.y - 145);
         
+        ctx.restore();
+    },
+    
+    drawSelectionHighlight(ctx, body) {
+        ctx.save();
+        ctx.translate(body.position.x, body.position.y);
+        ctx.rotate(body.angle);
+        
+        ctx.strokeStyle = 'rgba(255, 215, 0, 0.8)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([5, 5]);
+        
+        const bounds = body.bounds;
+        const w = bounds.max.x - bounds.min.x;
+        const h = bounds.max.y - bounds.min.y;
+        
+        ctx.strokeRect(-w/2 - 3, -h/2 - 3, w + 6, h + 6);
+        
+        ctx.setLineDash([]);
         ctx.restore();
     },
     
@@ -168,21 +203,9 @@ const Editor = {
             });
         });
         
-        canvas.addEventListener('click', (e) => {
-            if (this.isDragging) return;
-            
-            const rect = canvas.getBoundingClientRect();
-            const scaleX = Game.CANVAS_WIDTH / rect.width;
-            const scaleY = Game.CANVAS_HEIGHT / rect.height;
-            
-            const x = (e.clientX - rect.left) * scaleX;
-            const y = (e.clientY - rect.top) * scaleY;
-            
-            const snappedX = Math.round(x / 40) * 40;
-            const snappedY = Math.round(y / 40) * 40;
-            
-            this.placeObject(snappedX, snappedY);
-        });
+        canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+        canvas.addEventListener('mouseup', (e) => this.onMouseUp(e));
+        canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
         
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -191,6 +214,89 @@ const Editor = {
                 }
             }
         });
+    },
+    
+    getMousePos(e) {
+        if (!this.render || !this.render.canvas) return null;
+        
+        const rect = this.render.canvas.getBoundingClientRect();
+        const scaleX = Game.CANVAS_WIDTH / rect.width;
+        const scaleY = Game.CANVAS_HEIGHT / rect.height;
+        
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+        };
+    },
+    
+    onMouseDown(e) {
+        const mousePos = this.getMousePos(e);
+        if (!mousePos) return;
+        
+        this.isMouseDown = true;
+        this.mouseDownPos = { ...mousePos };
+        this.mouseDownTime = Date.now();
+        
+        const clickedObject = this.findObjectAt(mousePos.x, mousePos.y);
+        if (clickedObject) {
+            this.selectedObject = clickedObject;
+            return;
+        }
+        
+        this.selectedObject = null;
+    },
+    
+    onMouseMove(e) {
+        if (!this.isMouseDown) return;
+        
+        const mousePos = this.getMousePos(e);
+        if (!mousePos || !this.mouseDownPos) return;
+        
+        const dx = Math.abs(mousePos.x - this.mouseDownPos.x);
+        const dy = Math.abs(mousePos.y - this.mouseDownPos.y);
+        
+        if (dx > 5 || dy > 5) {
+            this.isDragging = true;
+        }
+    },
+    
+    onMouseUp(e) {
+        const mousePos = this.getMousePos(e);
+        if (!mousePos) {
+            this.isMouseDown = false;
+            this.mouseDownPos = null;
+            return;
+        }
+        
+        const elapsed = Date.now() - this.mouseDownTime;
+        const dx = Math.abs(mousePos.x - (this.mouseDownPos?.x || mousePos.x));
+        const dy = Math.abs(mousePos.y - (this.mouseDownPos?.y || mousePos.y));
+        
+        if (!this.isDragging && elapsed < 300 && dx < 10 && dy < 10) {
+            const snappedX = Math.round(mousePos.x / 40) * 40;
+            const snappedY = Math.round(mousePos.y / 40) * 40;
+            
+            this.placeObject(snappedX, snappedY);
+        }
+        
+        this.isMouseDown = false;
+        this.isDragging = false;
+        this.mouseDownPos = null;
+    },
+    
+    findObjectAt(x, y) {
+        const { Query } = Matter;
+        
+        const point = { x, y };
+        const allEditorObjects = this.objects.filter(obj => obj.isEditorObject);
+        
+        for (const obj of allEditorObjects) {
+            if (Query.point([obj], point).length > 0) {
+                return obj;
+            }
+        }
+        
+        return null;
     },
     
     placeObject(x, y) {
@@ -202,6 +308,10 @@ const Editor = {
             
             if (this.slingshotMarker) {
                 World.remove(this.world, this.slingshotMarker);
+                const idx = this.objects.indexOf(this.slingshotMarker);
+                if (idx !== -1) {
+                    this.objects.splice(idx, 1);
+                }
             }
             
             this.slingshotMarker = Bodies.rectangle(x, y, 60, 80, {
@@ -256,6 +366,7 @@ const Editor = {
         if (body) {
             World.add(this.world, body);
             this.objects.push(body);
+            this.selectedObject = body;
         }
     },
     
@@ -410,6 +521,7 @@ const Editor = {
         this.objects = [];
         this.slingshot = null;
         this.slingshotMarker = null;
+        this.selectedObject = null;
     },
     
     stop() {
