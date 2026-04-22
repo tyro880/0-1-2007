@@ -44,6 +44,9 @@ const Game = {
     gameStateChecked: false,
     checkStateTimeout: null,
     
+    updateHandler: null,
+    renderHandler: null,
+    
     start(levelIndex, isCustom = false) {
         this.currentLevel = levelIndex;
         this.isCustomLevel = isCustom;
@@ -114,8 +117,10 @@ const Game = {
         
         World.add(this.world, mouseConstraint);
         
-        Events.on(this.engine, 'beforeUpdate', () => this.update());
-        Events.on(this.render, 'afterRender', () => this.draw());
+        this.updateHandler = () => this.update();
+        this.renderHandler = () => this.draw();
+        Events.on(this.engine, 'beforeUpdate', this.updateHandler);
+        Events.on(this.render, 'afterRender', this.renderHandler);
         
         this.render.mouse = this.mouse;
     },
@@ -499,7 +504,7 @@ const Game = {
     },
     
     launchBird() {
-        const { Body, World } = Matter;
+        const { Body } = Matter;
         
         if (!this.activeBird) return;
         
@@ -520,37 +525,8 @@ const Game = {
         const velocityX = dx * power;
         const velocityY = dy * power;
         
-        const birdRadius = this.activeBird.radius || 18;
-        const birdType = this.activeBird.birdType || 'normal';
-        const birdDensity = this.activeBird.density || 0.005;
-        const birdColor = this.activeBird.render.fillStyle;
-        
-        World.remove(this.world, this.activeBird);
-        
-        const { Bodies } = Matter;
-        const newBird = Bodies.circle(
-            birdPos.x,
-            birdPos.y,
-            birdRadius,
-            {
-                isStatic: false,
-                density: birdDensity,
-                restitution: 0.5,
-                friction: 0.3,
-                render: {
-                    fillStyle: birdColor
-                },
-                label: 'bird',
-                birdType: birdType,
-                radius: birdRadius
-            }
-        );
-        
-        World.add(this.world, newBird);
-        
-        Body.setVelocity(newBird, { x: velocityX, y: velocityY });
-        
-        this.activeBird = newBird;
+        Body.setStatic(this.activeBird, false);
+        Body.setVelocity(this.activeBird, { x: velocityX, y: velocityY });
         
         this.isLaunched = true;
         this.ammo[this.selectedAmmo]--;
@@ -1402,6 +1378,18 @@ const Game = {
         if (this.checkStateTimeout) {
             clearTimeout(this.checkStateTimeout);
             this.checkStateTimeout = null;
+        }
+        
+        const { Events } = Matter;
+        
+        if (this.engine && this.updateHandler) {
+            Events.off(this.engine, 'beforeUpdate', this.updateHandler);
+            this.updateHandler = null;
+        }
+        
+        if (this.render && this.renderHandler) {
+            Events.off(this.render, 'afterRender', this.renderHandler);
+            this.renderHandler = null;
         }
         
         if (this.render) {

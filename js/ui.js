@@ -139,13 +139,28 @@ const UI = {
     },
     
     checkWindowSize() {
-        const minWidth = 800;
-        const currentWidth = window.innerWidth;
+        const canvasWidth = 1200;
+        const canvasHeight = 675;
+        const minScale = 0.5;
         
-        if (currentWidth < minWidth) {
+        const windowWidth = window.innerWidth - 40;
+        const windowHeight = window.innerHeight - 40;
+        
+        const scaleX = windowWidth / canvasWidth;
+        const scaleY = windowHeight / canvasHeight;
+        const scale = Math.min(scaleX, scaleY, 1.0);
+        
+        const container = document.getElementById('gameContainer');
+        
+        if (scale < minScale) {
             this.elements.tooSmallWarning.style.display = 'flex';
+            container.style.display = 'none';
         } else {
             this.elements.tooSmallWarning.style.display = 'none';
+            container.style.display = 'block';
+            container.style.transform = `scale(${scale})`;
+            container.style.width = canvasWidth + 'px';
+            container.style.height = canvasHeight + 'px';
         }
     },
     
